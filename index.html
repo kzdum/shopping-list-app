@@ -177,6 +177,23 @@
       font-size: 0.9rem;
       padding: 32px 0;
     }
+
+    .error-msg {
+      background: #fdecea;
+      color: #c62828;
+      border-radius: 8px;
+      padding: 10px 14px;
+      font-size: 0.85rem;
+      margin-bottom: 12px;
+      display: none;
+    }
+
+    .loading-msg {
+      text-align: center;
+      color: #aaa;
+      font-size: 0.88rem;
+      padding: 16px 0;
+    }
   </style>
 </head>
 <body>
@@ -194,8 +211,10 @@
       <button class="clear-done" onclick="clearDone()">완료 항목 삭제</button>
     </div>
 
+    <div class="error-msg" id="errorMsg"></div>
     <ul class="list" id="list"></ul>
-    <p class="empty" id="empty">리스트가 비어 있어요.</p>
+    <p class="loading-msg" id="loading">불러오는 중...</p>
+    <p class="empty" id="empty" style="display:none">리스트가 비어 있어요.</p>
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -206,16 +225,28 @@
 
     let items = [];
 
-    const listEl  = document.getElementById('list');
-    const emptyEl = document.getElementById('empty');
-    const statsEl = document.getElementById('statsText');
-    const inputEl = document.getElementById('itemInput');
+    const listEl    = document.getElementById('list');
+    const emptyEl   = document.getElementById('empty');
+    const statsEl   = document.getElementById('statsText');
+    const inputEl   = document.getElementById('itemInput');
+    const errorEl   = document.getElementById('errorMsg');
+    const loadingEl = document.getElementById('loading');
 
     inputEl.addEventListener('keydown', e => {
       if (e.key === 'Enter') addItem();
     });
 
+    function showError(msg) {
+      errorEl.textContent = '오류: ' + msg;
+      errorEl.style.display = 'block';
+    }
+
+    function clearError() {
+      errorEl.style.display = 'none';
+    }
+
     function render() {
+      loadingEl.style.display = 'none';
       listEl.innerHTML = '';
       items.forEach(item => {
         const li = document.createElement('li');
@@ -249,11 +280,15 @@
     }
 
     async function loadItems() {
+      clearError();
       const { data, error } = await supabase
         .from('shopping_items')
         .select('*')
         .order('created_at', { ascending: false });
-      if (!error) {
+      if (error) {
+        loadingEl.style.display = 'none';
+        showError(error.message);
+      } else {
         items = data;
         render();
       }
@@ -263,34 +298,45 @@
       const name = inputEl.value.trim();
       if (!name) return;
       inputEl.value = '';
+      clearError();
       const { data, error } = await supabase
         .from('shopping_items')
         .insert({ name, done: false })
         .select()
         .single();
-      if (!error) {
+      if (error) {
+        showError(error.message);
+        inputEl.value = name;
+      } else {
         items.unshift(data);
         render();
       }
     }
 
     async function toggle(id, done) {
+      clearError();
       const { error } = await supabase
         .from('shopping_items')
         .update({ done })
         .eq('id', id);
-      if (!error) {
+      if (error) {
+        showError(error.message);
+        await loadItems();
+      } else {
         items = items.map(x => x.id === id ? { ...x, done } : x);
         render();
       }
     }
 
     async function removeItem(id) {
+      clearError();
       const { error } = await supabase
         .from('shopping_items')
         .delete()
         .eq('id', id);
-      if (!error) {
+      if (error) {
+        showError(error.message);
+      } else {
         items = items.filter(x => x.id !== id);
         render();
       }
@@ -299,11 +345,14 @@
     async function clearDone() {
       const doneIds = items.filter(x => x.done).map(x => x.id);
       if (doneIds.length === 0) return;
+      clearError();
       const { error } = await supabase
         .from('shopping_items')
         .delete()
         .in('id', doneIds);
-      if (!error) {
+      if (error) {
+        showError(error.message);
+      } else {
         items = items.filter(x => !x.done);
         render();
       }
